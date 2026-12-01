@@ -1,8 +1,7 @@
-"""Windows-only Notch window detector and click-through hover overlay.
+"""Diagnostic live-hover overlay.
 
-Phase 1 deliberately validates window targeting and overlay placement only.
-Text extraction/OCR is added in the next phase; this module never invents a
-translation when no text has actually been recognized.
+This build intentionally shows the foreground process and window title under
+the cursor. It verifies Win32 hit-testing before enabling OCR/translation.
 """
 import ctypes
 import os
@@ -14,129 +13,82 @@ if os.name == "nt":
 
 
 class LiveHoverOverlay:
-    POLL_MS = 45
-    NOTCH_PROCESS_NAMES = {"notch.exe"}
+    POLL_MS = 100
 
     def __init__(self, owner, on_status=None):
         self.owner = owner
         self.on_status = on_status or (lambda _message: None)
         self.enabled = False
         self.after_id = None
-        self.last_target = None
-        self._user32 = ctypes.windll.user32 if os.name == "nt" else None
+        self.last_signature = None
+        self.user32 = ctypes.windll.user32 if os.name == "nt" else None
 
         self.window = tk.Toplevel(owner)
         self.window.withdraw()
         self.window.overrideredirect(True)
         self.window.attributes("-topmost", True)
         self.window.configure(bg="#17232a")
+        frame = tk.Frame(self.window, bg="#17232a", padx=12, pady=9,
+                         highlightthickness=1, highlightbackground="#5c8c80")
+        frame.pack()
+        tk.Label(frame, text="NOTCH CN / LIVE HOVER DIAGNOSTIC",
+                 bg="#17232a", fg="#8fc8b8",
+                 font=("Segoe UI", 8, "bold"), anchor="w").pack(fill="x")
+        self.message = tk.Label(frame, text="等待鼠标位置……",
+                                bg="#f0f5f5", fg="#17232a",
+                                font=("Microsoft YaHei UI", 10), justify="left",
+                                anchor="w", padx=7, pady=5, wraplength=420)
+        self.message.pack(fill="x", pady=(5, 0))
 
-        outer = tk.Frame(
-            self.window, bg="#17232a", padx=12, pady=8,
-            highlightthickness=1, highlightbackground="#5c8c80"
-        )
-        outer.pack()
-        tk.Label(
-            outer, text="NOTCH CN  /  LIVE HOVER",
-            bg="#17232a", fg="#8fc8b8",
-            font=("Segoe UI", 8, "bold"), anchor="w"
-        ).pack(fill="x")
-        self.message = tk.Label(
-            outer, text="Notch 窗口已识别",
-            bg="#17232a", fg="#f0f5f5",
-            font=("Microsoft YaHei UI", 10), anchor="w"
-        )
-        self.message.pack(fill="x", pady=(3, 0))
-        self.window.update_idletasks()
-        self._make_click_through()
-
-    def _make_click_through(self):
-        if os.name != "nt":
-            return
-        hwnd = self.window.winfo_id()
-        GWL_EXSTYLE = -20
-        WS_EX_TRANSPARENT = 0x00000020
-        WS_EX_LAYERED = 0x00080000
-        WS_EX_TOOLWINDOW = 0x00000080
-        WS_EX_NOACTIVATE = 0x08000000
-        get_long = self._user32.GetWindowLongW
-        get_long.restype = ctypes.c_long
-        style = get_long(hwnd, GWL_EXSTYLE)
-        self._user32.SetWindowLongW(
-            hwnd, GWL_EXSTYLE,
-            style | WS_EX_TRANSPARENT | WS_EX_LAYERED |
-            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
-        )
-        HWND_TOPMOST = -1
-        SWP_NOSIZE = 0x0001
-        SWP_NOACTIVATE = 0x0010
-        SWP_FRAMECHANGED = 0x0020
-        self._user32.SetWindowPos(
-            hwnd, HWND_TOPMOST, 0, 0, 0, 0,
-            SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED
-        )
-
-    def _process_name_at_cursor(self):
-        if os.name != "nt":
-            return None
+    def _window_under_cursor(self):
         class POINT(ctypes.Structure):
             _fields_ = [("x", wintypes.LONG), ("y", wintypes.LONG)]
-
         point = POINT()
-        if not self._user32.GetCursorPos(ctypes.byref(point)):
-            return None
-        self._user32.WindowFromPoint.argtypes = [POINT]
-        self._user32.WindowFromPoint.restype = wintypes.HWND
-        self._user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
-        self._user32.GetAncestor.restype = wintypes.HWND
-        self._user32.GetWindowThreadProcessId.argtypes = [
-            wintypes.HWND, ctypes.POINTER(wintypes.DWORD)
-        ]
-        self._user32.GetWindowThreadProcessId.restype = wintypes.DWORD
-        hwnd = self._user32.WindowFromPoint(point)
+        if not self.user32.GetCursorPos(ctypes.byref(point)):
+            raise OSError("GetCursorPos failed")
+        self.user32.WindowFromPoint.argtypes = [POINT]
+        self.user32.WindowFromPoint.restype = wintypes.HWND
+        self.user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+        self.user32.GetAncestor.restype = wintypes.HWND
+        self.user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        self.user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+        hwnd = self.user32.WindowFromPoint(point)
         if not hwnd:
-            return None
-        GA_ROOT = 2
-        hwnd = self._user32.GetAncestor(hwnd, GA_ROOT) or hwnd
+            return ("<no window>", "", point.x, point.y)
+        hwnd = self.user32.GetAncestor(hwnd, 2) or hwnd
         pid = wintypes.DWORD()
-        self._user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        if not pid.value:
-            return None
-        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-        ctypes.windll.kernel32.OpenProcess.argtypes = [
-            wintypes.DWORD, wintypes.BOOL, wintypes.DWORD
-        ]
-        ctypes.windll.kernel32.OpenProcess.restype = wintypes.HANDLE
-        handle = ctypes.windll.kernel32.OpenProcess(
-            PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value
-        )
-        if not handle:
-            return None
-        try:
-            size = wintypes.DWORD(32768)
-            buffer = ctypes.create_unicode_buffer(size.value)
-            ctypes.windll.kernel32.QueryFullProcessImageNameW.argtypes = [
-                wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
-                ctypes.POINTER(wintypes.DWORD)
-            ]
-            ctypes.windll.kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
-            if not ctypes.windll.kernel32.QueryFullProcessImageNameW(
-                handle, 0, buffer, ctypes.byref(size)
-            ):
-                return None
-            return Path(buffer.value).name.lower(), point.x, point.y
-        finally:
-            ctypes.windll.kernel32.CloseHandle(handle)
+        self.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        title_buf = ctypes.create_unicode_buffer(512)
+        self.user32.GetWindowTextW(hwnd, title_buf, 512)
+        exe = "<process unavailable>"
+        if pid.value:
+            kernel = ctypes.windll.kernel32
+            kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            kernel.OpenProcess.restype = wintypes.HANDLE
+            handle = kernel.OpenProcess(0x1000, False, pid.value)
+            if handle:
+                try:
+                    size = wintypes.DWORD(32768)
+                    buf = ctypes.create_unicode_buffer(size.value)
+                    kernel.QueryFullProcessImageNameW.argtypes = [
+                        wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                        ctypes.POINTER(wintypes.DWORD)]
+                    kernel.QueryFullProcessImageNameW.restype = wintypes.BOOL
+                    if kernel.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                        exe = Path(buf.value).name
+                finally:
+                    kernel.CloseHandle(handle)
+        return (exe, title_buf.value or "<untitled window>", point.x, point.y)
 
     def start(self):
         if os.name != "nt":
-            self.on_status("实时悬停目前仅支持 Windows。")
+            self.on_status("实时悬停诊断仅支持 Windows。")
             return
         if self.enabled:
             return
         self.enabled = True
-        self.last_target = None
-        self.on_status("实时悬停已开启：请将鼠标移到 Notch 主窗口。")
+        self.last_signature = None
+        self.on_status("诊断已开启：请把鼠标移到 Notch 窗口，提示框会显示实际进程名和窗口标题。")
         self._poll()
 
     def stop(self):
@@ -148,35 +100,31 @@ class LiveHoverOverlay:
                 pass
             self.after_id = None
         self.window.withdraw()
-        self.last_target = None
-        self.on_status("实时悬停已关闭。")
+        self.on_status("实时悬停诊断已关闭。")
 
     def toggle(self):
-        if self.enabled:
-            self.stop()
-        else:
-            self.start()
+        self.stop() if self.enabled else self.start()
 
     def _poll(self):
         self.after_id = None
         if not self.enabled:
             return
         try:
-            result = self._process_name_at_cursor()
-            if result and result[0] in self.NOTCH_PROCESS_NAMES:
-                _name, x, y = result
-                self.message.configure(text="Notch 窗口已识别 · 文字识别模块开发中")
-                self.window.geometry(f"+{x + 22}+{y + 22}")
+            exe, title, x, y = self._window_under_cursor()
+            # Hide the diagnostic tooltip while the pointer is over the companion itself.
+            if exe.lower() == Path(os.sys.executable).name.lower():
+                self.window.withdraw()
+            else:
+                self.message.configure(text=f"进程：{exe}\\n窗口：{title}")
+                self.window.geometry(f"+{x + 20}+{y + 22}")
                 if not self.window.winfo_viewable():
                     self.window.deiconify()
-                self.last_target = "notch"
-            else:
-                if self.window.winfo_viewable():
-                    self.window.withdraw()
-                if self.last_target != "outside":
-                    self.last_target = "outside"
-                    self.on_status("实时悬停已开启：仅在 Notch 主窗口内显示。")
-        except (OSError, tk.TclError):
+                signature = (exe, title)
+                if signature != self.last_signature:
+                    self.last_signature = signature
+                    self.on_status(f"鼠标下方窗口：{exe} | {title[:70]}")
+        except Exception as exc:
+            self.on_status(f"悬停诊断错误：{type(exc).__name__}: {exc}")
             self.window.withdraw()
         self.after_id = self.owner.after(self.POLL_MS, self._poll)
 

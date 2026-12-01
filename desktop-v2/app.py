@@ -14,6 +14,7 @@ from tkinter import ttk
 from pathlib import Path
 
 from live_hover import LiveHoverOverlay
+from ecdict_dictionary import ECDict
 
 APP_NAME = "Notch CN Companion"
 CSV_NAME = "Notch_CN_Companion_Glossary_V1.2.csv"
@@ -69,7 +70,7 @@ class Companion:
         self.tooltip_after_id = None
         self.hover_iid = None
         self.update_busy = False
-        self.root.title(APP_NAME + " · V2.2")
+        self.root.title(APP_NAME + " · V2.3")
         self.root.geometry("760x590")
         self.root.minsize(650, 500)
         self.root.configure(bg="#11171c")
@@ -79,6 +80,9 @@ class Companion:
         except tk.TclError:
             pass
         self.build_ui()
+        self.ecdict = ECDict(app_root(), lambda message: self.root.after(0, lambda msg=message: self.set_status(msg)))
+        self.ecdict_ready = False
+        threading.Thread(target=self.prepare_ecdict, daemon=True).start()
         self.live_hover = LiveHoverOverlay(self.root, self.set_status)
         self.live_hover_button.configure(command=self.toggle_live_hover)
         self.start_hotkey()
@@ -109,7 +113,7 @@ class Companion:
         top = ttk.Frame(outer)
         top.pack(fill="x")
         ttk.Label(top, text="NOTCH CN", style="Title.TLabel").pack(side="left")
-        ttk.Label(top, text="COMPANION  /  V2.2", style="Muted.TLabel").pack(side="left", padx=12, pady=(7, 0))
+        ttk.Label(top, text="COMPANION  /  V2.3", style="Muted.TLabel").pack(side="left", padx=12, pady=(7, 0))
         self.update_button = ttk.Button(top, text="检查更新", command=lambda: self.check_updates(manual=True))
         self.update_button.pack(side="right", padx=(0, 8))
         self.live_hover_button = ttk.Button(top, text="开启实时悬停")
@@ -164,6 +168,15 @@ class Companion:
         else:
             self.status.configure(text="未找到词库 CSV。请确认 docs/glossary 文件夹与程序位于同一目录。")
 
+
+    def prepare_ecdict(self):
+        try:
+            self.ecdict.prepare()
+            self.ecdict_ready = True
+            self.root.after(0, self.refresh)
+        except Exception as exc:
+            self.root.after(0, lambda msg=str(exc): self.set_status(
+                f"通用词典初始化失败：{msg}；Notch 专业词库仍可正常使用。"))
 
     def on_table_motion(self, event):
         iid = self.table.identify_row(event.y)
@@ -227,12 +240,28 @@ class Companion:
         rows = [t for t in self.terms
                 if (category == "全部模块" or t["module"] == category)
                 and (not q or q in " ".join(t.values()).casefold())]
+        specialist_count = len(rows)
+        if q and category == "全部模块" and self.ecdict_ready:
+            existing = {t["english"].casefold() for t in rows}
+            try:
+                for term in self.ecdict.search(self.query.get().strip(), limit=35):
+                    if term["english"].casefold() not in existing:
+                        rows.append(term)
+                        existing.add(term["english"].casefold())
+            except Exception as exc:
+                self.set_status(f"ECDICT 查询暂不可用：{exc}")
         self.filtered = rows
         self.table.delete(*self.table.get_children())
         for i, term in enumerate(rows):
             self.table.insert("", "end", iid=str(i),
                               values=(term["chinese"], term["english"], term["module"]))
-        self.count.configure(text=f"显示 {len(rows)} / {len(self.terms)} 条术语")
+        general_count = len(rows) - specialist_count
+        if q and general_count:
+            self.count.configure(text=f"专业术语 {specialist_count} 条 · ECDICT 通用词典 {general_count} 条")
+        elif q and self.ecdict_ready and category == "全部模块":
+            self.count.configure(text=f"专业术语 {specialist_count} 条 · ECDICT 暂无其他匹配")
+        else:
+            self.count.configure(text=f"显示 {len(rows)} / {len(self.terms)} 条专业术语")
         if rows:
             first = self.table.get_children()[0]
             self.table.selection_set(first)
@@ -405,6 +434,8 @@ class Companion:
     def close(self):
         if hasattr(self, 'live_hover'):
             self.live_hover.destroy()
+        if hasattr(self, 'ecdict'):
+            self.ecdict.close()
         if self.hotkey_thread_id:
             ctypes.windll.user32.PostThreadMessageW(self.hotkey_thread_id, WM_QUIT, 0, 0)
         self.root.destroy()

@@ -20,3 +20,15 @@ Notch Builder 2026.2 的中英双语辅助词库项目。
 ## 版本记录
 
 - Phase 01 / V1.2：整理核心界面、节点系统、通用参数及 Spot Light 属性面板术语；词典包含 147 条术语。
+
+
+## Windows 桌面伴侣 V2.0
+
+桌面程序源代码位于 [desktop-v2](desktop-v2/)：
+
+- [运行说明](desktop-v2/README.md)
+- [程序入口](desktop-v2/app.py)
+- [直接运行脚本](desktop-v2/run_windows.bat)
+- [Windows EXE 打包脚本](desktop-v2/build_windows.bat)
+
+下载整个仓库 ZIP 并解压后，双击 `desktop-v2/run_windows.bat` 即可启动（需要安装 Python 3）。如需独立 EXE，双击 `desktop-v2/build_windows.bat` 进行本机打包。

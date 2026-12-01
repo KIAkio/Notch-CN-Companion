@@ -22,7 +22,7 @@ def wait_for_pid(pid):
         handle = kernel32.OpenProcess(SYNCHRONIZE, False, pid)
         if handle:
             try:
-                kernel32.WaitForSingleObject(handle, 30000)
+                kernel32.WaitForSingleObject(handle, 0xFFFFFFFF)
                 return
             finally:
                 kernel32.CloseHandle(handle)

@@ -22,7 +22,7 @@ except Exception:
 
 
 def clean_text(value):
-    value = re.sub(r"\\s+", " ", str(value or "")).strip()
+    value = re.sub(r"\s+", " ", str(value or "")).strip()
     if len(value) > 180:
         value = value[:177] + "..."
     return value
@@ -181,8 +181,16 @@ class LiveHoverOverlay:
                 term = None
         if term:
             self.message.configure(text=f"{term.get('chinese','')}  {term.get('english','')}\n{term.get('description','')}")
+            self.on_status(f"悬停匹配成功：{term.get('english','')} → {term.get('chinese','')}")
         else:
-            self.message.configure(text=f"已读取：{raw_text}\n词库暂无对应条目")
+            self.message.configure(text=f"已读取：{raw_text}\n专业词库暂无匹配；可继续完善词条")
+            self.on_status(f"已读取控件文字「{raw_text[:70]}」，但未匹配到词条。")
+        try:
+            self.window.deiconify()
+            self.window.attributes("-topmost", True)
+            self.window.lift()
+        except tk.TclError:
+            pass
 
     def start(self):
         if os.name != "nt":
@@ -239,7 +247,11 @@ class LiveHoverOverlay:
                 self.window.geometry(f"+{x + 20}+{y + 22}")
                 if not self.window.winfo_viewable():
                     self.window.deiconify()
-                self._drain_results(x, y)
+                if self.last_target != "notch":
+                    self.current_text = ""
+                    self.message.configure(text="已定位 Notch\n正在读取鼠标指向的控件……")
+                    self.on_status("已识别 NotchIndie.exe；正在尝试读取鼠标指向的控件文字。")
+                    self.last_target = "notch"
                 point = (x, y)
                 moved = (self.last_point is None or
                          abs(point[0] - self.last_point[0]) >= 8 or
@@ -247,10 +259,7 @@ class LiveHoverOverlay:
                 if moved and __import__("time").monotonic() - self.last_uia_at >= 0.12:
                     self.last_point = point
                     self._request_uia(x, y)
-                if self.last_target != "notch":
-                    self.message.configure(text="已定位 Notch\n正在读取鼠标指向的控件……")
-                    self.on_status("已识别 NotchIndie.exe；正在尝试读取鼠标指向的控件文字。")
-                self.last_target = "notch"
+                self._drain_results(x, y)
             else:
                 if self.window.winfo_viewable():
                     self.window.withdraw()

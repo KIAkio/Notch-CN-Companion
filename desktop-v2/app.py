@@ -1,0 +1,243 @@
+import csv
+import ctypes
+import ctypes.wintypes
+import sys
+import threading
+import tkinter as tk
+from tkinter import ttk
+from pathlib import Path
+
+APP_NAME = "Notch CN Companion"
+CSV_NAME = "Notch_CN_Companion_Glossary_V1.2.csv"
+WM_HOTKEY = 0x0312
+WM_QUIT = 0x0012
+MOD_ALT = 0x0001
+MOD_CONTROL = 0x0002
+VK_SPACE = 0x20
+HOTKEY_ID = 0x4E43
+
+def app_root():
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
+
+def find_csv():
+    roots = [app_root()]
+    if hasattr(sys, "_MEIPASS"):
+        roots.append(Path(sys._MEIPASS))
+    for root in roots:
+        for candidate in (root / "docs" / "glossary" / CSV_NAME,
+                          root / "data" / CSV_NAME, root / CSV_NAME):
+            if candidate.exists():
+                return candidate
+    return None
+
+def load_terms():
+    path = find_csv()
+    if not path:
+        return []
+    with path.open("r", encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.DictReader(f))
+    return [{
+        "module": (r.get("模块") or "").strip(),
+        "english": (r.get("英文原文") or "").strip(),
+        "chinese": (r.get("中文译名") or "").strip(),
+        "description": (r.get("用途说明") or "").strip(),
+    } for r in rows]
+
+class Companion:
+    def __init__(self, root):
+        self.root = root
+        self.terms = load_terms()
+        self.filtered = []
+        self.hotkey_thread_id = 0
+        self.hotkey_ready = threading.Event()
+        self.hotkey_mode = None
+        self.root.title(APP_NAME + " · V2.0")
+        self.root.geometry("760x590")
+        self.root.minsize(650, 500)
+        self.root.configure(bg="#11171c")
+        self.root.attributes("-topmost", True)
+        try:
+            self.root.attributes("-alpha", 0.98)
+        except tk.TclError:
+            pass
+        self.build_ui()
+        self.start_hotkey()
+        self.refresh()
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
+
+    def build_ui(self):
+        style = ttk.Style()
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        style.configure("TFrame", background="#11171c")
+        style.configure("TLabel", background="#11171c", foreground="#e8eef1", font=("Microsoft YaHei UI", 10))
+        style.configure("Muted.TLabel", background="#11171c", foreground="#91a1aa", font=("Microsoft YaHei UI", 9))
+        style.configure("Title.TLabel", background="#11171c", foreground="#d7eee7", font=("Microsoft YaHei UI", 18, "bold"))
+        style.configure("TButton", background="#26343c", foreground="#e8eef1", borderwidth=0, padding=7)
+        style.map("TButton", background=[("active", "#354a54")])
+        style.configure("TEntry", fieldbackground="#202a31", foreground="#f1f5f6", insertcolor="#ffffff")
+        style.configure("TCombobox", fieldbackground="#202a31", background="#26343c", foreground="#f1f5f6")
+        style.configure("Treeview", background="#182128", fieldbackground="#182128", foreground="#e8eef1", rowheight=29, borderwidth=0)
+        style.configure("Treeview.Heading", background="#26343c", foreground="#bfe0d6", font=("Microsoft YaHei UI", 9, "bold"))
+        style.map("Treeview", background=[("selected", "#31564f")], foreground=[("selected", "#ffffff")])
+
+        outer = ttk.Frame(self.root, padding=18)
+        outer.pack(fill="both", expand=True)
+        top = ttk.Frame(outer)
+        top.pack(fill="x")
+        ttk.Label(top, text="NOTCH CN", style="Title.TLabel").pack(side="left")
+        ttk.Label(top, text="COMPANION  /  V2.0", style="Muted.TLabel").pack(side="left", padx=12, pady=(7, 0))
+        ttk.Button(top, text="隐藏  ×", command=self.hide).pack(side="right")
+        ttk.Label(outer, text="中文在前 · English 原名保留 · 离线术语库", style="Muted.TLabel").pack(anchor="w", pady=(3, 14))
+
+        controls = ttk.Frame(outer)
+        controls.pack(fill="x", pady=(0, 10))
+        self.query = tk.StringVar()
+        self.search = ttk.Entry(controls, textvariable=self.query)
+        self.search.pack(side="left", fill="x", expand=True, ipady=7)
+        self.search.bind("<KeyRelease>", lambda _e: self.refresh())
+        self.search.bind("<Return>", lambda _e: self.focus_first())
+        self.category = tk.StringVar(value="全部模块")
+        self.combo = ttk.Combobox(controls, textvariable=self.category, state="readonly", width=19)
+        categories = sorted({t["module"] for t in self.terms if t["module"]})
+        self.combo["values"] = ["全部模块"] + categories
+        self.combo.pack(side="left", padx=(9, 0), ipady=5)
+        self.combo.bind("<<ComboboxSelected>>", lambda _e: self.refresh())
+
+        self.count = ttk.Label(outer, text="", style="Muted.TLabel")
+        self.count.pack(anchor="w", pady=(0, 7))
+        self.table = ttk.Treeview(outer, columns=("chinese", "english", "module"), show="headings", selectmode="browse")
+        self.table.heading("chinese", text="中文")
+        self.table.heading("english", text="English")
+        self.table.heading("module", text="模块")
+        self.table.column("chinese", width=155, anchor="w")
+        self.table.column("english", width=250, anchor="w")
+        self.table.column("module", width=145, anchor="w")
+        self.table.pack(fill="both", expand=True)
+        self.table.bind("<<TreeviewSelect>>", self.show_detail)
+
+        detail = tk.Frame(outer, bg="#202a31", padx=14, pady=12)
+        detail.pack(fill="x", pady=(12, 0))
+        self.detail_cn = tk.Label(detail, text="选择一个词条查看解释", bg="#202a31", fg="#eaf5f1",
+                                  font=("Microsoft YaHei UI", 16, "bold"), anchor="w")
+        self.detail_cn.pack(fill="x")
+        self.detail_en = tk.Label(detail, text="", bg="#202a31", fg="#91c9bd",
+                                  font=("Segoe UI", 10), anchor="w")
+        self.detail_en.pack(fill="x", pady=(2, 7))
+        self.detail_desc = tk.Label(detail, text="搜索中文或英文，例如：聚光灯、Brightness、Position。",
+                                    bg="#202a31", fg="#c4d0d6", font=("Microsoft YaHei UI", 10),
+                                    justify="left", anchor="w", wraplength=690)
+        self.detail_desc.pack(fill="x")
+        self.status = ttk.Label(outer, text="", style="Muted.TLabel")
+        self.status.pack(anchor="w", pady=(10, 0))
+        if self.terms:
+            self.status.configure(text=f"已载入 {len(self.terms)} 条术语 · 窗口置顶")
+        else:
+            self.status.configure(text="未找到词库 CSV。请确认 docs/glossary 文件夹与程序位于同一目录。")
+
+    def refresh(self):
+        q = self.query.get().strip().casefold()
+        category = self.category.get()
+        rows = [t for t in self.terms
+                if (category == "全部模块" or t["module"] == category)
+                and (not q or q in " ".join(t.values()).casefold())]
+        self.filtered = rows
+        self.table.delete(*self.table.get_children())
+        for i, term in enumerate(rows):
+            self.table.insert("", "end", iid=str(i),
+                              values=(term["chinese"], term["english"], term["module"]))
+        self.count.configure(text=f"显示 {len(rows)} / {len(self.terms)} 条术语")
+        if rows:
+            first = self.table.get_children()[0]
+            self.table.selection_set(first)
+            self.table.focus(first)
+            self.set_detail(rows[0])
+        else:
+            self.set_detail(None)
+
+    def focus_first(self):
+        children = self.table.get_children()
+        if children:
+            self.table.selection_set(children[0])
+            self.table.focus(children[0])
+            self.table.focus_set()
+
+    def set_detail(self, term):
+        if not term:
+            self.detail_cn.configure(text="没有找到匹配词条")
+            self.detail_en.configure(text="")
+            self.detail_desc.configure(text="试试其他中文或英文关键词。")
+        else:
+            self.detail_cn.configure(text=term["chinese"])
+            self.detail_en.configure(text=term["english"])
+            self.detail_desc.configure(text=f"所属模块：{term['module']}\n{term['description']}")
+
+    def show_detail(self, _event=None):
+        selection = self.table.selection()
+        if selection:
+            index = int(selection[0])
+            if 0 <= index < len(self.filtered):
+                self.set_detail(self.filtered[index])
+
+    def start_hotkey(self):
+        if sys.platform != "win32":
+            self.status.configure(text="全局快捷键仅在 Windows 上启用。")
+            return
+        threading.Thread(target=self.hotkey_loop, daemon=True).start()
+        self.hotkey_ready.wait(timeout=2.0)
+        if self.hotkey_mode:
+            self.status.configure(text=f"已载入 {len(self.terms)} 条术语 · 置顶 · {self.hotkey_mode} 呼出/隐藏")
+        else:
+            self.status.configure(text="快捷键注册失败，可直接使用窗口按钮。")
+
+    def hotkey_loop(self):
+        user32 = ctypes.windll.user32
+        self.hotkey_thread_id = user32.GetCurrentThreadId()
+        if user32.RegisterHotKey(None, HOTKEY_ID, MOD_CONTROL, VK_SPACE):
+            self.hotkey_mode = "Ctrl + Space"
+        elif user32.RegisterHotKey(None, HOTKEY_ID, MOD_CONTROL | MOD_ALT, VK_SPACE):
+            self.hotkey_mode = "Ctrl + Alt + Space"
+        self.hotkey_ready.set()
+        if not self.hotkey_mode:
+            return
+        msg = ctypes.wintypes.MSG()
+        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            if msg.message == WM_HOTKEY:
+                try:
+                    self.root.after(0, self.toggle)
+                except tk.TclError:
+                    break
+        user32.UnregisterHotKey(None, HOTKEY_ID)
+
+    def toggle(self):
+        if self.root.state() == "withdrawn":
+            self.show()
+        else:
+            self.hide()
+
+    def show(self):
+        self.root.deiconify()
+        self.root.attributes("-topmost", True)
+        self.root.lift()
+        self.search.focus_set()
+        self.search.selection_range(0, tk.END)
+
+    def hide(self):
+        self.root.withdraw()
+
+    def close(self):
+        if self.hotkey_thread_id:
+            ctypes.windll.user32.PostThreadMessageW(self.hotkey_thread_id, WM_QUIT, 0, 0)
+        self.root.destroy()
+
+def main():
+    root = tk.Tk()
+    Companion(root)
+    root.mainloop()
+
+if __name__ == "__main__":
+    main()

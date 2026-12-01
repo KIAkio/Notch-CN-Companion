@@ -1,4 +1,4 @@
-# Notch CN Companion V2.4
+# Notch CN Companion V2.4.1.1
 
 Windows 桌面双语术语伴侣。它不修改 Notch 的安装文件。
 
@@ -40,3 +40,9 @@ Windows 桌面双语术语伴侣。它不修改 Notch 的安装文件。
 - ECDICT 通用词库首次使用需要联网下载，文件保存在 desktop-v2/user_data/，不会随程序更新覆盖；数据来源及 MIT 许可见 THIRD_PARTY_NOTICES.md。
 
 项目：https://github.com/KIAkio/Notch-CN-Companion
+
+
+## V2.4.1 修复
+- 修复首次读取到控件文本后，轮询逻辑又把悬浮窗内容覆盖回“正在读取”的问题。
+- 匹配成功/失败均会显示明确结果，并同步更新状态栏。
+- 提升悬浮窗层级，确保翻译结果显示在 Notch 窗口上方。

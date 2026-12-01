@@ -13,6 +13,8 @@ import tkinter as tk
 from tkinter import ttk
 from pathlib import Path
 
+from live_hover import LiveHoverOverlay
+
 APP_NAME = "Notch CN Companion"
 CSV_NAME = "Notch_CN_Companion_Glossary_V1.2.csv"
 WM_HOTKEY = 0x0312
@@ -77,6 +79,8 @@ class Companion:
         except tk.TclError:
             pass
         self.build_ui()
+        self.live_hover = LiveHoverOverlay(self.root, self.set_status)
+        self.live_hover_button.configure(command=self.toggle_live_hover)
         self.start_hotkey()
         self.refresh()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
@@ -108,6 +112,8 @@ class Companion:
         ttk.Label(top, text="COMPANION  /  V2.1", style="Muted.TLabel").pack(side="left", padx=12, pady=(7, 0))
         self.update_button = ttk.Button(top, text="检查更新", command=lambda: self.check_updates(manual=True))
         self.update_button.pack(side="right", padx=(0, 8))
+        self.live_hover_button = ttk.Button(top, text="开启实时悬停")
+        self.live_hover_button.pack(side="right", padx=(0, 8))
         ttk.Button(top, text="隐藏  ×", command=self.hide).pack(side="right")
         ttk.Label(outer, text="中文在前 · English 原名保留 · 离线术语库", style="Muted.TLabel").pack(anchor="w", pady=(3, 14))
 
@@ -260,6 +266,18 @@ class Companion:
                 self.set_detail(self.filtered[index])
 
 
+    def set_status(self, message):
+        try:
+            self.status.configure(text=message)
+        except tk.TclError:
+            pass
+
+    def toggle_live_hover(self):
+        self.live_hover.toggle()
+        self.live_hover_button.configure(
+            text="关闭实时悬停" if self.live_hover.enabled else "开启实时悬停"
+        )
+
     def check_updates(self, manual=True):
         if self.update_busy:
             return
@@ -389,6 +407,8 @@ class Companion:
             self.root.iconify()
 
     def close(self):
+        if hasattr(self, 'live_hover'):
+            self.live_hover.destroy()
         if self.hotkey_thread_id:
             ctypes.windll.user32.PostThreadMessageW(self.hotkey_thread_id, WM_QUIT, 0, 0)
         self.root.destroy()

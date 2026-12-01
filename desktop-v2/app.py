@@ -13,6 +13,7 @@ WM_HOTKEY = 0x0312
 WM_QUIT = 0x0012
 MOD_ALT = 0x0001
 MOD_CONTROL = 0x0002
+MOD_SHIFT = 0x0004
 VK_SPACE = 0x20
 HOTKEY_ID = 0x4E43
 
@@ -197,9 +198,9 @@ class Companion:
 
     def hotkey_loop(self):
         user32 = ctypes.windll.user32
-        self.hotkey_thread_id = user32.GetCurrentThreadId()
-        if user32.RegisterHotKey(None, HOTKEY_ID, MOD_CONTROL, VK_SPACE):
-            self.hotkey_mode = "Ctrl + Space"
+        self.hotkey_thread_id = ctypes.windll.kernel32.GetCurrentThreadId()
+        if user32.RegisterHotKey(None, HOTKEY_ID, MOD_CONTROL | MOD_SHIFT, VK_SPACE):
+            self.hotkey_mode = "Ctrl + Shift + Space"
         elif user32.RegisterHotKey(None, HOTKEY_ID, MOD_CONTROL | MOD_ALT, VK_SPACE):
             self.hotkey_mode = "Ctrl + Alt + Space"
         self.hotkey_ready.set()
@@ -228,7 +229,10 @@ class Companion:
         self.search.selection_range(0, tk.END)
 
     def hide(self):
-        self.root.withdraw()
+        if self.hotkey_mode:
+            self.root.withdraw()
+        else:
+            self.root.iconify()
 
     def close(self):
         if self.hotkey_thread_id:

@@ -55,6 +55,9 @@ class Companion:
         self.hotkey_thread_id = 0
         self.hotkey_ready = threading.Event()
         self.hotkey_mode = None
+        self.tooltip = None
+        self.tooltip_after_id = None
+        self.hover_iid = None
         self.root.title(APP_NAME + " · V2.0")
         self.root.geometry("760x590")
         self.root.minsize(650, 500)
@@ -121,6 +124,8 @@ class Companion:
         self.table.column("module", width=145, anchor="w")
         self.table.pack(fill="both", expand=True)
         self.table.bind("<<TreeviewSelect>>", self.show_detail)
+        self.table.bind("<Motion>", self.on_table_motion)
+        self.table.bind("<Leave>", self.hide_tooltip)
 
         detail = tk.Frame(outer, bg="#202a31", padx=14, pady=12)
         detail.pack(fill="x", pady=(12, 0))
@@ -141,7 +146,64 @@ class Companion:
         else:
             self.status.configure(text="未找到词库 CSV。请确认 docs/glossary 文件夹与程序位于同一目录。")
 
+
+    def on_table_motion(self, event):
+        iid = self.table.identify_row(event.y)
+        if not iid:
+            self.hide_tooltip()
+            return
+        if iid == self.hover_iid:
+            return
+        self.hide_tooltip()
+        self.hover_iid = iid
+        self.tooltip_after_id = self.root.after(
+            350, lambda row_id=iid, x=event.x_root, y=event.y_root: self.show_tooltip(row_id, x, y)
+        )
+
+    def show_tooltip(self, iid, x, y):
+        self.tooltip_after_id = None
+        if iid != self.hover_iid or not self.table.exists(iid):
+            return
+        try:
+            index = int(iid)
+            term = self.filtered[index]
+        except (ValueError, IndexError):
+            return
+        tip = tk.Toplevel(self.root)
+        tip.wm_overrideredirect(True)
+        tip.attributes("-topmost", True)
+        frame = tk.Frame(tip, bg="#202a31", padx=12, pady=9,
+                         highlightthickness=1, highlightbackground="#52766f")
+        frame.pack()
+        tk.Label(frame, text=term["chinese"], bg="#202a31", fg="#eaf5f1",
+                 font=("Microsoft YaHei UI", 11, "bold"), anchor="w").pack(fill="x")
+        tk.Label(frame, text=term["english"], bg="#202a31", fg="#91c9bd",
+                 font=("Segoe UI", 9), anchor="w").pack(fill="x", pady=(1, 5))
+        tk.Label(frame, text=term["description"] or "暂无用途说明",
+                 bg="#202a31", fg="#d1dbe0", font=("Microsoft YaHei UI", 9),
+                 justify="left", anchor="w", wraplength=340).pack(fill="x")
+        tk.Label(frame, text=f"模块：{term['module']}", bg="#202a31", fg="#91a1aa",
+                 font=("Microsoft YaHei UI", 8), anchor="w").pack(fill="x", pady=(5, 0))
+        tip.geometry(f"+{x + 16}+{y + 18}")
+        self.tooltip = tip
+
+    def hide_tooltip(self, _event=None):
+        self.hover_iid = None
+        if self.tooltip_after_id:
+            try:
+                self.root.after_cancel(self.tooltip_after_id)
+            except tk.TclError:
+                pass
+            self.tooltip_after_id = None
+        if self.tooltip:
+            try:
+                self.tooltip.destroy()
+            except tk.TclError:
+                pass
+            self.tooltip = None
+
     def refresh(self):
+        self.hide_tooltip()
         q = self.query.get().strip().casefold()
         category = self.category.get()
         rows = [t for t in self.terms

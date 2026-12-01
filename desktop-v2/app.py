@@ -67,7 +67,7 @@ class Companion:
         self.tooltip_after_id = None
         self.hover_iid = None
         self.update_busy = False
-        self.root.title(APP_NAME + " · V2.0")
+        self.root.title(APP_NAME + " · V2.1")
         self.root.geometry("760x590")
         self.root.minsize(650, 500)
         self.root.configure(bg="#11171c")
@@ -105,7 +105,7 @@ class Companion:
         top = ttk.Frame(outer)
         top.pack(fill="x")
         ttk.Label(top, text="NOTCH CN", style="Title.TLabel").pack(side="left")
-        ttk.Label(top, text="COMPANION  /  V2.0", style="Muted.TLabel").pack(side="left", padx=12, pady=(7, 0))
+        ttk.Label(top, text="COMPANION  /  V2.1", style="Muted.TLabel").pack(side="left", padx=12, pady=(7, 0))
         self.update_button = ttk.Button(top, text="检查更新", command=lambda: self.check_updates(manual=True))
         self.update_button.pack(side="right", padx=(0, 8))
         ttk.Button(top, text="隐藏  ×", command=self.hide).pack(side="right")

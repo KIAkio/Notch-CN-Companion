@@ -24,7 +24,7 @@ MOD_CONTROL = 0x0002
 MOD_SHIFT = 0x0004
 VK_SPACE = 0x20
 HOTKEY_ID = 0x4E43
-GITHUB_COMMIT_API = "https://api.github.com/repos/KIAkio/Notch-CN-Companion/commits/main"
+GITHUB_VERSION_URL = "https://raw.githubusercontent.com/KIAkio/Notch-CN-Companion/main/desktop-v2/VERSION"
 GITHUB_ZIP_URL = "https://codeload.github.com/KIAkio/Notch-CN-Companion/zip/refs/heads/main"
 
 def app_root():
@@ -292,28 +292,24 @@ class Companion:
     def _check_updates_worker(self, manual):
         archive_path = None
         try:
-            request = urllib.request.Request(
-                GITHUB_COMMIT_API,
-                headers={"User-Agent": "Notch-CN-Companion-Updater", "Accept": "application/vnd.github+json"}
+            version_request = urllib.request.Request(
+                GITHUB_VERSION_URL + "?cache=" + str(int(__import__("time").time())),
+                headers={"User-Agent": "Notch-CN-Companion-Updater", "Cache-Control": "no-cache"}
             )
-            with urllib.request.urlopen(request, timeout=15) as response:
-                latest = json.loads(response.read().decode("utf-8"))
-            latest_sha = latest.get("sha", "")
-            if not latest_sha:
-                raise RuntimeError("GitHub 没有返回最新版本号")
+            with urllib.request.urlopen(version_request, timeout=20) as response:
+                latest_version = response.read().decode("utf-8-sig").strip()
+            if not latest_version or len(latest_version) > 40:
+                raise RuntimeError("远程版本文件无效")
 
-            state_file = app_root() / ".update_state"
-            if not state_file.exists():
-                state_file.write_text(latest_sha, encoding="utf-8")
-                self.root.after(0, lambda: self._update_check_done("当前已是最新版本。", manual))
+            version_file = app_root() / "VERSION"
+            current_version = version_file.read_text(encoding="utf-8-sig").strip() if version_file.exists() else ""
+            if current_version == latest_version:
+                self.root.after(0, lambda: self._update_check_done(
+                    f"已是最新版本 V{latest_version}。", manual))
                 return
 
-            current_sha = state_file.read_text(encoding="utf-8").strip()
-            if current_sha == latest_sha:
-                self.root.after(0, lambda: self._update_check_done("当前已是最新版本。", manual))
-                return
-
-            self.root.after(0, lambda: self.status.configure(text="发现新版本，正在下载更新……"))
+            self.root.after(0, lambda: self.status.configure(
+                text=f"发现新版本 V{latest_version}（当前 V{current_version or '未知'}），正在下载……"))
             with urllib.request.urlopen(GITHUB_ZIP_URL, timeout=60) as response:
                 with tempfile.NamedTemporaryFile(prefix="notch_cn_update_", suffix=".zip", delete=False) as temp:
                     shutil.copyfileobj(response, temp)
@@ -331,7 +327,7 @@ class Companion:
                 "--pid", str(os.getpid()),
                 "--archive", archive_path,
                 "--target", str(app_root()),
-                "--commit", latest_sha,
+                "--version", latest_version,
             ]
             creationflags = 0
             if os.name == "nt":

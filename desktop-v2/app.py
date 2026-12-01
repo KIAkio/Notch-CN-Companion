@@ -83,7 +83,7 @@ class Companion:
         self.ecdict = ECDict(app_root(), lambda message: self.root.after(0, lambda msg=message: self.set_status(msg)))
         self.ecdict_ready = False
         threading.Thread(target=self.prepare_ecdict, daemon=True).start()
-        self.live_hover = LiveHoverOverlay(self.root, self.set_status)
+        self.live_hover = LiveHoverOverlay(self.root, self.set_status, self.lookup_hover_term)
         self.live_hover_button.configure(command=self.toggle_live_hover)
         self.start_hotkey()
         self.refresh()
@@ -168,6 +168,39 @@ class Companion:
         else:
             self.status.configure(text="未找到词库 CSV。请确认 docs/glossary 文件夹与程序位于同一目录。")
 
+
+    def lookup_hover_term(self, raw_text):
+        import re
+        text_value = (raw_text or "").strip()
+        if not text_value:
+            return None
+        lowered = text_value.casefold()
+        matches = []
+        for term in self.terms:
+            english = term.get("english", "").strip()
+            key = english.casefold()
+            if key and (lowered == key or key in lowered):
+                matches.append((len(key), term))
+        if matches:
+            return max(matches, key=lambda item: item[0])[1]
+        tokens = re.findall(r"[A-Za-z][A-Za-z0-9 _-]{1,48}", text_value)
+        for token in sorted(tokens, key=len, reverse=True):
+            token = token.strip(" _-")
+            if not token:
+                continue
+            for term in self.terms:
+                if term.get("english", "").casefold() == token.casefold():
+                    return term
+            if self.ecdict_ready:
+                try:
+                    found = self.ecdict.search(token, limit=8)
+                    exact = next((item for item in found
+                                  if item.get("english", "").casefold() == token.casefold()), None)
+                    if exact:
+                        return exact
+                except Exception:
+                    pass
+        return None
 
     def prepare_ecdict(self):
         try:

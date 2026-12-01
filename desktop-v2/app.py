@@ -22,7 +22,8 @@ def app_root():
     return Path(__file__).resolve().parent
 
 def find_csv():
-    roots = [app_root()]
+    base = app_root()
+    roots = [base, base.parent]
     if hasattr(sys, "_MEIPASS"):
         roots.append(Path(sys._MEIPASS))
     for root in roots:

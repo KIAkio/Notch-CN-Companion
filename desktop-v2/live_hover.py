@@ -85,6 +85,14 @@ class LiveHoverOverlay:
         point = POINT()
         if not self._user32.GetCursorPos(ctypes.byref(point)):
             return None
+        self._user32.WindowFromPoint.argtypes = [POINT]
+        self._user32.WindowFromPoint.restype = wintypes.HWND
+        self._user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+        self._user32.GetAncestor.restype = wintypes.HWND
+        self._user32.GetWindowThreadProcessId.argtypes = [
+            wintypes.HWND, ctypes.POINTER(wintypes.DWORD)
+        ]
+        self._user32.GetWindowThreadProcessId.restype = wintypes.DWORD
         hwnd = self._user32.WindowFromPoint(point)
         if not hwnd:
             return None
@@ -95,6 +103,10 @@ class LiveHoverOverlay:
         if not pid.value:
             return None
         PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        ctypes.windll.kernel32.OpenProcess.argtypes = [
+            wintypes.DWORD, wintypes.BOOL, wintypes.DWORD
+        ]
+        ctypes.windll.kernel32.OpenProcess.restype = wintypes.HANDLE
         handle = ctypes.windll.kernel32.OpenProcess(
             PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value
         )
@@ -103,6 +115,11 @@ class LiveHoverOverlay:
         try:
             size = wintypes.DWORD(32768)
             buffer = ctypes.create_unicode_buffer(size.value)
+            ctypes.windll.kernel32.QueryFullProcessImageNameW.argtypes = [
+                wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                ctypes.POINTER(wintypes.DWORD)
+            ]
+            ctypes.windll.kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
             if not ctypes.windll.kernel32.QueryFullProcessImageNameW(
                 handle, 0, buffer, ctypes.byref(size)
             ):

@@ -1,5 +1,11 @@
 import csv
 import ctypes
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import urllib.request
 import ctypes.wintypes
 import sys
 import threading
@@ -16,6 +22,8 @@ MOD_CONTROL = 0x0002
 MOD_SHIFT = 0x0004
 VK_SPACE = 0x20
 HOTKEY_ID = 0x4E43
+GITHUB_COMMIT_API = "https://api.github.com/repos/KIAkio/Notch-CN-Companion/commits/main"
+GITHUB_ZIP_URL = "https://codeload.github.com/KIAkio/Notch-CN-Companion/zip/refs/heads/main"
 
 def app_root():
     if getattr(sys, "frozen", False):
@@ -58,6 +66,7 @@ class Companion:
         self.tooltip = None
         self.tooltip_after_id = None
         self.hover_iid = None
+        self.update_busy = False
         self.root.title(APP_NAME + " · V2.0")
         self.root.geometry("760x590")
         self.root.minsize(650, 500)
@@ -71,6 +80,7 @@ class Companion:
         self.start_hotkey()
         self.refresh()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
+        self.root.after(1400, lambda: self.check_updates(manual=False))
 
     def build_ui(self):
         style = ttk.Style()
@@ -96,6 +106,8 @@ class Companion:
         top.pack(fill="x")
         ttk.Label(top, text="NOTCH CN", style="Title.TLabel").pack(side="left")
         ttk.Label(top, text="COMPANION  /  V2.0", style="Muted.TLabel").pack(side="left", padx=12, pady=(7, 0))
+        self.update_button = ttk.Button(top, text="检查更新", command=lambda: self.check_updates(manual=True))
+        self.update_button.pack(side="right", padx=(0, 8))
         ttk.Button(top, text="隐藏  ×", command=self.hide).pack(side="right")
         ttk.Label(outer, text="中文在前 · English 原名保留 · 离线术语库", style="Muted.TLabel").pack(anchor="w", pady=(3, 14))
 
@@ -246,6 +258,86 @@ class Companion:
             index = int(selection[0])
             if 0 <= index < len(self.filtered):
                 self.set_detail(self.filtered[index])
+
+
+    def check_updates(self, manual=True):
+        if self.update_busy:
+            return
+        if getattr(sys, "frozen", False):
+            self.status.configure(text="当前为 EXE 打包版，自动更新暂未启用；请使用源码版更新。")
+            return
+        self.update_busy = True
+        self.update_button.configure(state="disabled")
+        self.status.configure(text="正在检查 GitHub 最新版本……")
+        threading.Thread(target=self._check_updates_worker, args=(manual,), daemon=True).start()
+
+    def _check_updates_worker(self, manual):
+        archive_path = None
+        try:
+            request = urllib.request.Request(
+                GITHUB_COMMIT_API,
+                headers={"User-Agent": "Notch-CN-Companion-Updater", "Accept": "application/vnd.github+json"}
+            )
+            with urllib.request.urlopen(request, timeout=15) as response:
+                latest = json.loads(response.read().decode("utf-8"))
+            latest_sha = latest.get("sha", "")
+            if not latest_sha:
+                raise RuntimeError("GitHub 没有返回最新版本号")
+
+            state_file = app_root() / ".update_state"
+            if not state_file.exists():
+                state_file.write_text(latest_sha, encoding="utf-8")
+                self.root.after(0, lambda: self._update_check_done("当前已是最新版本。", manual))
+                return
+
+            current_sha = state_file.read_text(encoding="utf-8").strip()
+            if current_sha == latest_sha:
+                self.root.after(0, lambda: self._update_check_done("当前已是最新版本。", manual))
+                return
+
+            self.root.after(0, lambda: self.status.configure(text="发现新版本，正在下载更新……"))
+            with urllib.request.urlopen(GITHUB_ZIP_URL, timeout=60) as response:
+                with tempfile.NamedTemporaryFile(prefix="notch_cn_update_", suffix=".zip", delete=False) as temp:
+                    shutil.copyfileobj(response, temp)
+                    archive_path = temp.name
+
+            helper_source = app_root() / "updater.py"
+            if not helper_source.exists():
+                raise RuntimeError("缺少 updater.py，请先下载包含自动更新功能的完整项目。")
+            helper_fd, helper_path = tempfile.mkstemp(prefix="notch_cn_updater_", suffix=".py")
+            os.close(helper_fd)
+            shutil.copy2(helper_source, helper_path)
+
+            args = [
+                sys.executable, helper_path,
+                "--pid", str(os.getpid()),
+                "--archive", archive_path,
+                "--target", str(app_root()),
+                "--commit", latest_sha,
+            ]
+            creationflags = 0
+            if os.name == "nt":
+                creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+            subprocess.Popen(args, cwd=str(app_root()), creationflags=creationflags)
+            archive_path = None
+            self.root.after(0, self._begin_update_shutdown)
+        except Exception as exc:
+            if archive_path:
+                try:
+                    os.remove(archive_path)
+                except OSError:
+                    pass
+            message = f"更新检查失败：{exc}。程序仍可正常使用。"
+            self.root.after(0, lambda msg=message: self._update_check_done(msg, manual))
+
+    def _update_check_done(self, message, manual):
+        self.update_busy = False
+        self.update_button.configure(state="normal")
+        self.status.configure(text=message)
+
+    def _begin_update_shutdown(self):
+        self.status.configure(text="更新包已下载，正在安全关闭并替换文件，随后自动重启……")
+        self.root.after(350, self.close)
 
     def start_hotkey(self):
         if sys.platform != "win32":

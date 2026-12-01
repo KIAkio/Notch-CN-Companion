@@ -50,23 +50,28 @@ def apply_update(archive, target, commit):
     target.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive, "r") as zf:
         prefix = locate_desktop_folder(archive)
-        for name in zf.namelist():
-            if not name.startswith(prefix) or name.endswith("/"):
-                continue
-            relative = name[len(prefix):]
-            if not relative or "__pycache__" in relative.split("/") or relative.endswith(".pyc"):
-                continue
-            # Keep local update state and any future user-created data untouched.
-            if relative == ".update_state" or relative.startswith("user_data/"):
-                continue
-            destination = (target / Path(relative)).resolve()
-            if target not in destination.parents and destination != target:
-                continue
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            with zf.open(name) as source, destination.open("wb") as output:
-                shutil.copyfileobj(source, output)
+        repo_prefix = prefix[:-len("desktop-v2/")]
+        update_roots = [
+            (prefix, target),
+            (repo_prefix + "docs/glossary/", target.parent / "docs" / "glossary"),
+        ]
+        for archive_prefix, destination_root in update_roots:
+            for name in zf.namelist():
+                if not name.startswith(archive_prefix) or name.endswith("/"):
+                    continue
+                relative = name[len(archive_prefix):]
+                if not relative or "__pycache__" in relative.split("/") or relative.endswith(".pyc"):
+                    continue
+                if relative == ".update_state" or relative.startswith("user_data/"):
+                    continue
+                destination = (destination_root / Path(relative)).resolve()
+                destination_root = destination_root.resolve()
+                if destination_root not in destination.parents and destination != destination_root:
+                    continue
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(name) as source, destination.open("wb") as output:
+                    shutil.copyfileobj(source, output)
     (target / ".update_state").write_text(commit.strip(), encoding="utf-8")
-
 
 def main():
     parser = argparse.ArgumentParser()

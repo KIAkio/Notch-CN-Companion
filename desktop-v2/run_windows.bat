@@ -1,8 +1,16 @@
 @echo off
 cd /d "%~dp0"
+py -3 -c "import tkinter" >nul 2>&1
+if not errorlevel 1 goto runpy
+python -c "import tkinter" >nul 2>&1
+if not errorlevel 1 goto runpython
+echo Python 3 with Tkinter is required.
+pause
+exit /b 1
+:runpy
+py -3 app.py
+goto finish
+:runpython
 python app.py
-if errorlevel 1 (
-  echo.
-  echo 启动失败。请确认已安装 Python 3，并在安装时勾选 Add Python to PATH。
-  pause
-)
+:finish
+if errorlevel 1 pause

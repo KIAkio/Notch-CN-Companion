@@ -22,7 +22,7 @@ Windows 桌面双语术语伴侣。它不修改 Notch 的安装文件。
 - 自动更新适用于通过 run_windows.bat 启动的源码版。
 - 每次启动及手动点击检查更新时，读取 GitHub Raw 上的 VERSION 文件，并与本地 VERSION 比较；不再调用容易触发限流的 GitHub commits API。
 - 旧版若没有 VERSION 文件，会将本地版本视为未知并执行一次完整更新，不会错误地把远程版本登记成本地版本。
-- 发现新提交后，程序下载 GitHub 主分支 ZIP，由独立更新进程等待主程序退出，再替换 desktop-v2 程序文件及 docs/glossary 术语库并自动重启。
+- 发现远程版本号高于本地版本后，程序下载 GitHub 主分支 ZIP，由独立更新进程等待主程序退出，再替换 desktop-v2 程序文件及 docs/glossary 术语库并自动重启。
 - 网络不可用或更新失败时，当前程序不会因此退出。
 - VERSION 保存已安装版本；更新先在临时目录暂存并检查必要文件，再覆盖程序文件及术语库。更新结果写入 desktop-v2/update.log，用户数据目录不会被更新包覆盖。
 - 当前 PyInstaller EXE 版尚未接入自动更新，请使用源码版启动以使用该功能。

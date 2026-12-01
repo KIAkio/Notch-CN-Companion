@@ -1,9 +1,10 @@
-# Notch CN Companion V2.2
+# Notch CN Companion V2.3
 
 Windows 桌面双语术语伴侣。它不修改 Notch 的安装文件。
 
 ## 功能
-- 离线读取仓库中的 CSV 术语库
+- Notch 专业术语库优先匹配；首次启动自动下载 ECDICT mini 英汉词库并建立本地 SQLite 索引，之后支持离线通用词典查询
+- 离线读取仓库中的 CSV 专业术语库
 - 中文/英文实时搜索、模块筛选、参数说明
 - 鼠标悬停词条显示双语注释
 - 第一阶段 Live Hover：识别鼠标是否位于 Notch.exe 主窗口，并显示不抢焦点、鼠标穿透的悬浮提示框（当前为识别链路测试提示，尚未读取实际英文控件文字）
@@ -34,6 +35,7 @@ Windows 桌面双语术语伴侣。它不修改 Notch 的安装文件。
 - 当前版本仍是外置辅助工具，不会直接替换 Notch 界面文字。
 - Live Hover 第一阶段只完成 Notch 窗口检测和悬浮层定位；第二阶段才接入 Windows UI Automation/OCR 读取真实英文，再匹配术语库。
 - 自动更新需要能够访问 GitHub。
-- 当前词条解释沿用仓库 V1.2 术语表，待后续按用户实际 Notch 版本继续校对。
+- Notch 专业词条解释沿用仓库 V1.2 术语表，待后续按用户实际 Notch 版本继续校对。
+- ECDICT 通用词库首次使用需要联网下载，文件保存在 desktop-v2/user_data/，不会随程序更新覆盖；数据来源及 MIT 许可见 THIRD_PARTY_NOTICES.md。
 
 项目：https://github.com/KIAkio/Notch-CN-Companion

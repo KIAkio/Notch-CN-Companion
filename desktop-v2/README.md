@@ -1,4 +1,4 @@
-# Notch CN Companion V2.3
+# Notch CN Companion V2.4
 
 Windows 桌面双语术语伴侣。它不修改 Notch 的安装文件。
 
@@ -7,7 +7,7 @@ Windows 桌面双语术语伴侣。它不修改 Notch 的安装文件。
 - 离线读取仓库中的 CSV 专业术语库
 - 中文/英文实时搜索、模块筛选、参数说明
 - 鼠标悬停词条显示双语注释
-- 第一阶段 Live Hover：识别鼠标是否位于 Notch.exe 主窗口，并显示不抢焦点、鼠标穿透的悬浮提示框（当前为识别链路测试提示，尚未读取实际英文控件文字）
+- Live Hover：识别 Notch 窗口并恢复鼠标旁悬浮提示框；尝试通过 Windows UI Automation / pywinauto 读取鼠标指向控件的可访问名称和值，并匹配专业词库与 ECDICT。若控件不暴露可访问文本，提示暂不可读取；OCR 后备识别仍待开发
 - 窗口置顶
 - 全局快捷键：优先 Ctrl + Shift + Space；若冲突则尝试 Ctrl + Alt + Space
 - 启动时自动检查 GitHub 最新提交；发现更新后自动下载、替换并重启
@@ -33,7 +33,8 @@ Windows 桌面双语术语伴侣。它不修改 Notch 的安装文件。
 
 ## 已知限制
 - 当前版本仍是外置辅助工具，不会直接替换 Notch 界面文字。
-- Live Hover 第一阶段只完成 Notch 窗口检测和悬浮层定位；第二阶段才接入 Windows UI Automation/OCR 读取真实英文，再匹配术语库。
+- Live Hover 目前优先尝试 Windows UI Automation；Notch 使用自绘/图形界面控件时可能不暴露可访问文本，届时仍需 OCR 后备识别。当前版本尚未接入 OCR，因此不能保证每个鼠标位置都能识别文字。
+- 启动脚本会尝试安装 pywinauto（及其依赖）以支持 UI Automation；若网络安装失败，悬浮窗定位仍可使用，但无法读取控件文字。
 - 自动更新需要能够访问 GitHub。
 - Notch 专业词条解释沿用仓库 V1.2 术语表，待后续按用户实际 Notch 版本继续校对。
 - ECDICT 通用词库首次使用需要联网下载，文件保存在 desktop-v2/user_data/，不会随程序更新覆盖；数据来源及 MIT 许可见 THIRD_PARTY_NOTICES.md。
